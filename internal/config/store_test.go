@@ -48,6 +48,49 @@ customDomains = ["nas.example.com", "dsm.example.com"]
 	}
 }
 
+func TestParseTOMLSummary_INI(t *testing.T) {
+	ini := `
+[common]
+server_addr = 1.2.3.4
+server_port = 7000
+protocol = tcp
+
+[nas]
+type = tcp
+local_ip = 127.0.0.1
+local_port = 5000
+remote_port = 5000
+
+[gitea]
+type = tcp
+local_ip = 127.0.0.1
+local_port = 8418
+remote_port = 8418
+
+[mysql]
+type = tcp
+local_ip = 127.0.0.1
+local_port = 33066
+remote_port = 33066
+`
+	s := ParseTOMLSummary(ini)
+	if s.ServerAddr != "1.2.3.4" || s.ServerPort != "7000" || s.Protocol != "tcp" {
+		t.Fatalf("unexpected common summary: %+v", s)
+	}
+	if len(s.Proxies) != 3 {
+		t.Fatalf("expected 3 proxies, got %d", len(s.Proxies))
+	}
+	if s.Proxies[0].Name != "nas" || s.Proxies[0].LocalPort != "5000" || s.Proxies[0].RemotePort != "5000" {
+		t.Fatalf("unexpected proxy[0]: %+v", s.Proxies[0])
+	}
+	if s.Proxies[1].Name != "gitea" || s.Proxies[1].LocalPort != "8418" {
+		t.Fatalf("unexpected proxy[1]: %+v", s.Proxies[1])
+	}
+	if s.Proxies[2].Name != "mysql" || s.Proxies[2].RemotePort != "33066" {
+		t.Fatalf("unexpected proxy[2]: %+v", s.Proxies[2])
+	}
+}
+
 func TestStoreCRUD(t *testing.T) {
 	dir := t.TempDir()
 	st, err := NewStore(dir)

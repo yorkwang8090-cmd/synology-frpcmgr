@@ -473,13 +473,20 @@ func ParseTOMLSummary(content string) TOMLSummary {
 			continue
 		}
 
-		// Table header: [transport], [proxies.plugin], etc.
+		// Table header: [transport], [proxies.plugin], or INI [common] / [proxy_name]
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			newSection := strings.TrimSpace(line[1 : len(line)-1])
 			if !strings.HasPrefix(newSection, "proxies.") {
 				flushProxy()
 			}
 			section = newSection
+			if !isKnownNonProxySection(newSection) {
+				currentProxy = &ProxySummary{
+					Name:    newSection,
+					Type:    "tcp",
+					LocalIP: "127.0.0.1",
+				}
+			}
 			continue
 		}
 
@@ -491,20 +498,20 @@ func ParseTOMLSummary(content string) TOMLSummary {
 		val := strings.TrimSpace(line[eqIdx+1:])
 
 		switch {
-		case section == "":
+		case section == "" || section == "common":
 			switch key {
 			case "serverAddr", "server_addr":
 				summary.ServerAddr = unquoteTOML(val)
 			case "serverPort", "server_port":
 				summary.ServerPort = unquoteTOML(val)
-			case "transport.protocol":
+			case "transport.protocol", "protocol":
 				summary.Protocol = unquoteTOML(val)
 			}
 		case section == "transport":
 			if key == "protocol" {
 				summary.Protocol = unquoteTOML(val)
 			}
-		case section == "proxies" && currentProxy != nil:
+		case (section == "proxies" || !isKnownNonProxySection(section)) && currentProxy != nil:
 			switch key {
 			case "name":
 				currentProxy.Name = unquoteTOML(val)
@@ -520,7 +527,7 @@ func ParseTOMLSummary(content string) TOMLSummary {
 				currentProxy.Subdomain = unquoteTOML(val)
 			case "customDomains", "custom_domains":
 				currentProxy.CustomDomains = parseTOMLStringArray(val)
-			case "plugin.type":
+			case "plugin", "plugin.type":
 				currentProxy.Plugin = unquoteTOML(val)
 			}
 		case section == "proxies.plugin" && currentProxy != nil:
@@ -531,6 +538,19 @@ func ParseTOMLSummary(content string) TOMLSummary {
 	}
 	flushProxy()
 	return summary
+}
+
+func isKnownNonProxySection(section string) bool {
+	switch section {
+	case "common", "transport", "auth", "log", "webServer", "featureGates", "natHoleAnalysisDataReserveHours":
+		return true
+	}
+	for _, prefix := range []string{"transport.", "auth.", "log.", "webServer.", "proxies.", "visitors."} {
+		if strings.HasPrefix(section, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func stripTOMLComment(line string) string {
