@@ -1,0 +1,15 @@
+{
+  "frpcmgr.js": {
+    "SYNO.SDS.FRPCMGR.Instance": {
+      "type": "app",
+      "title": "FRP 管理器",
+      "desc": "多配置 frpc 客户端管理器 (TOML)",
+      "appWindow": "SYNO.SDS.FRPCMGR.Instance",
+      "icon": "images/icon_{0}.png",
+      "allUsers": false,
+      "allowMultiInstance": false,
+      "hidden": false,
+      "depend": []
+    }
+  }
+}

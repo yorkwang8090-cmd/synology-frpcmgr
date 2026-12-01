@@ -1,0 +1,3 @@
+#!/bin/sh
+mkdir -p "${SYNOPKG_PKGVAR}/configs" "${SYNOPKG_PKGVAR}/logs" "${SYNOPKG_PKGVAR}/bin"
+exit 0

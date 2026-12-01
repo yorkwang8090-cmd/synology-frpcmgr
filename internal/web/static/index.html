@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FRP 管理器 · Synology DSM</title>
+  <link rel="stylesheet" href="app.css?v=1.1.3" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Navigation Tabs (frpmgr style) -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">F</div>
+        <div class="brand-text">
+          <span class="brand-title">FRP 管理器</span>
+          <span class="brand-sub" id="header-frpc-ver">frpc</span>
+        </div>
+      </div>
+
+      <nav class="main-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="configs">配置</button>
+        <button class="tab-btn" data-tab="logs">日志</button>
+        <button class="tab-btn" data-tab="options">选项</button>
+        <button class="tab-btn" data-tab="about">关于</button>
+      </nav>
+
+      <div class="topbar-right">
+        <span class="summary-pill" id="running-summary">运行中: 0 / 0</span>
+        <button class="btn btn-sm btn-ghost" id="btn-start-all" title="启动全部配置">全部启动</button>
+        <button class="btn btn-sm btn-ghost" id="btn-stop-all" title="停止全部配置">全部停止</button>
+      </div>
+    </header>
+
+    <!-- Tab 1: Configs -->
+    <main class="tab-panel active" id="tab-configs">
+      <div class="split-layout">
+        <!-- Left Sidebar: Cloud Profiles List -->
+        <aside class="sidebar">
+          <div class="sidebar-header">
+            <span>云端配置列表</span>
+            <span class="hint">可同时运行多个</span>
+          </div>
+          <ul class="profile-list" id="profile-list"></ul>
+          <div class="sidebar-footer">
+            <button class="btn btn-primary btn-sm flex-1" id="btn-new-profile">+ 新建配置</button>
+            <button class="btn btn-secondary btn-sm" id="btn-import-toml" title="从本地导入 .toml 文件">导入</button>
+            <button class="btn btn-danger-outline btn-sm" id="btn-delete-profile" title="删除当前选中配置">删除</button>
+            <input type="file" id="import-file-input" accept=".toml,.ini,.txt" hidden />
+          </div>
+        </aside>
+
+        <!-- Right Workspace -->
+        <section class="workspace" id="workspace-content">
+          <div class="empty-state" id="empty-state">
+            <div class="empty-icon">☁️</div>
+            <h3>尚未选择配置</h3>
+            <p>在左侧点击已有配置，或点击「新建配置」添加新的 frpc TOML 云端节点。</p>
+          </div>
+
+          <div class="detail-view hidden" id="detail-view">
+            <!-- Top Info Card (frpmgr style) -->
+            <div class="status-card">
+              <div class="status-card-left">
+                <div class="profile-title-row">
+                  <input type="text" id="edit-name" class="profile-name-input" placeholder="配置名称" />
+                  <span class="dirty-badge hidden" id="dirty-badge">未保存</span>
+                </div>
+                <div class="meta-grid">
+                  <div class="meta-item">
+                    <span class="meta-label">状态:</span>
+                    <span class="status-dot" id="detail-dot"></span>
+                    <span class="meta-value" id="detail-status-text">已停止</span>
+                  </div>
+                  <div class="meta-item">
+                    <span class="meta-label">服务器地址:</span>
+                    <code class="meta-code" id="detail-server">-</code>
+                    <button class="icon-btn" id="btn-copy-server" title="复制服务器地址">📋</button>
+                  </div>
+                  <div class="meta-item">
+                    <span class="meta-label">协议:</span>
+                    <span class="protocol-badge" id="detail-protocol">TCP</span>
+                  </div>
+                  <div class="meta-item">
+                    <span class="meta-label">代理数量:</span>
+                    <span class="meta-value" id="detail-proxy-count">0</span>
+                  </div>
+                </div>
+                <div class="error-banner hidden" id="detail-error"></div>
+              </div>
+
+              <div class="status-card-actions">
+                <div class="action-btn-row">
+                  <button class="btn btn-success" id="btn-toggle-run">启动</button>
+                  <button class="btn btn-secondary" id="btn-restart">重启</button>
+                </div>
+                <label class="switch-label">
+                  <input type="checkbox" id="chk-autostart" />
+                  <span>开机 / 套件启动时自动运行</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Sub-tabs: TOML Editor / Proxies Table / Inline Logs -->
+            <div class="subtab-bar">
+              <div class="subtabs">
+                <button class="subtab-btn active" data-subtab="toml">TOML 配置编辑</button>
+                <button class="subtab-btn" data-subtab="proxies">代理列表 (<span id="subtab-proxy-cnt">0</span>)</button>
+                <button class="subtab-btn" data-subtab="inline-logs">运行日志</button>
+              </div>
+              <div class="editor-toolbar" id="editor-toolbar">
+                <select id="snippet-select" class="select-sm" title="在末尾插入常用代理模板">
+                  <option value="">+ 插入代理模板...</option>
+                  <option value="tcp">TCP 端口映射 (如 DSM 5000)</option>
+                  <option value="udp">UDP 端口映射</option>
+                  <option value="http">HTTP 域名转发</option>
+                  <option value="https">HTTPS 域名转发</option>
+                  <option value="stcp">STCP 加密点对点</option>
+                </select>
+                <button class="btn btn-sm btn-secondary" id="btn-verify">校验语法</button>
+                <button class="btn btn-sm btn-secondary" id="btn-export">导出</button>
+                <button class="btn btn-sm btn-primary" id="btn-save">保存</button>
+                <button class="btn btn-sm btn-primary-dark" id="btn-save-restart">保存并重启</button>
+              </div>
+            </div>
+
+            <!-- Subtab 1: TOML Editor -->
+            <div class="subtab-panel active" id="subtab-toml">
+              <div class="verify-result hidden" id="verify-result"></div>
+              <textarea
+                id="toml-editor"
+                class="toml-editor"
+                spellcheck="false"
+                placeholder="在此粘贴或编辑标准 frpc TOML 配置..."
+              ></textarea>
+            </div>
+
+            <!-- Subtab 2: Parsed Proxies Table (frpmgr style) -->
+            <div class="subtab-panel" id="subtab-proxies">
+              <div class="table-wrap">
+                <table class="proxy-table">
+                  <thead>
+                    <tr>
+                      <th>名称</th>
+                      <th>类型</th>
+                      <th>本地地址</th>
+                      <th>本地端口</th>
+                      <th>远程端口</th>
+                      <th>域名</th>
+                      <th>插件</th>
+                    </tr>
+                  </thead>
+                  <tbody id="proxy-table-body"></tbody>
+                </table>
+              </div>
+              <div class="table-note">
+                提示：此表格根据当前 TOML 中的 <code>[[proxies]]</code> 自动解析展示，如需增删改请切换到「TOML 配置编辑」。
+              </div>
+            </div>
+
+            <!-- Subtab 3: Inline Logs -->
+            <div class="subtab-panel" id="subtab-inline-logs">
+              <div class="log-toolbar">
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="chk-inline-autoscroll" checked /> 自动滚动到底部
+                </label>
+                <div class="spacer"></div>
+                <button class="btn btn-sm btn-secondary" id="btn-inline-refresh-log">刷新</button>
+                <button class="btn btn-sm btn-secondary" id="btn-inline-clear-log">清空日志</button>
+              </div>
+              <pre class="log-box" id="inline-log-box"></pre>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Tab 2: Global Logs -->
+    <main class="tab-panel" id="tab-logs">
+      <div class="full-panel">
+        <div class="log-toolbar">
+          <label for="log-profile-select">选择配置:</label>
+          <select id="log-profile-select" class="select-md"></select>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="chk-log-autoscroll" checked /> 自动滚动
+          </label>
+          <div class="spacer"></div>
+          <button class="btn btn-sm btn-secondary" id="btn-refresh-log">刷新</button>
+          <button class="btn btn-sm btn-secondary" id="btn-download-log">下载日志</button>
+          <button class="btn btn-sm btn-danger-outline" id="btn-clear-log">清空</button>
+        </div>
+        <pre class="log-box full-log" id="global-log-box"></pre>
+      </div>
+    </main>
+
+    <!-- Tab 3: Options -->
+    <main class="tab-panel" id="tab-options">
+      <div class="settings-container">
+        <div class="card">
+          <h3>进程守护设置</h3>
+          <div class="form-row">
+            <label class="switch-label">
+              <input type="checkbox" id="opt-autorestart" />
+              <span>frpc 进程意外退出时自动重启（断网重连保护）</span>
+            </label>
+          </div>
+          <div class="form-row inline-fields">
+            <label for="opt-restart-delay">重启等待间隔 (毫秒):</label>
+            <input type="number" id="opt-restart-delay" min="1000" max="60000" step="1000" class="input-sm" />
+          </div>
+          <div class="form-row inline-fields">
+            <label for="opt-max-logs">每个配置最大保留日志行数:</label>
+            <input type="number" id="opt-max-logs" min="100" max="5000" step="100" class="input-sm" />
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-primary" id="btn-save-options">保存选项</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>frpc 核心程序管理</h3>
+          <p class="card-desc">
+            套件已内置官方最新版 <code>frpc</code> 二进制文件。如果将来需要升级或降级 <code>frpc</code> 版本（例如匹配旧版 frps），可直接上传对应架构的 <code>frpc</code> 可执行文件，无需重新安装套件。
+          </p>
+          <div class="info-list">
+            <div><span class="info-k">当前版本:</span> <code id="opt-frpc-ver">-</code></div>
+            <div><span class="info-k">文件路径:</span> <code id="opt-frpc-path">-</code></div>
+            <div><span class="info-k">来源:</span> <span id="opt-frpc-source">-</span></div>
+          </div>
+          <div class="form-actions">
+            <input type="file" id="frpc-upload-input" hidden />
+            <button class="btn btn-secondary" id="btn-upload-frpc">上传自定义 frpc 二进制</button>
+            <button class="btn btn-danger-outline hidden" id="btn-reset-frpc">恢复内置 frpc</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Tab 4: About -->
+    <main class="tab-panel" id="tab-about">
+      <div class="settings-container">
+        <div class="card">
+          <h3>FRP 管理器 (Synology DSM 7.2+)</h3>
+          <p class="card-desc">
+            参考 Windows 端 <strong>frpmgr</strong> 设计的群晖 DSM 7.2+ 原生 frpc 客户端套件。支持配置多个独立的云端 TOML 文件，所有已启动的配置会以独立进程同时生效、互不干扰。
+          </p>
+          <div class="info-list">
+            <div><span class="info-k">套件版本:</span> <code id="about-app-ver">-</code></div>
+            <div><span class="info-k">frpc 版本:</span> <code id="about-frpc-ver">-</code></div>
+            <div><span class="info-k">系统架构:</span> <code id="about-arch">-</code></div>
+            <div><span class="info-k">主机名称:</span> <code id="about-host">-</code></div>
+            <div><span class="info-k">数据目录:</span> <code id="about-datadir">-</code></div>
+          </div>
+          <hr class="divider" />
+          <h4>使用说明</h4>
+          <ul class="tips-list">
+            <li>支持 <strong>Ctrl+S / Cmd+S</strong> 快捷键直接保存当前 TOML 配置。</li>
+            <li>所有配置均保存为标准 <code>.toml</code> 文件在套件数据目录的 <code>configs/</code> 下，套件升级时配置自动保留。</li>
+            <li>每个配置可单独开启「开机自启」，NAS 重启后套件会自动拉起这些隧道。</li>
+            <li>本应用仅以 DSM 桌面弹窗方式运行，不监听任何对外 IP/端口，所有接口均经由 DSM 管理员身份校验并通过本机 Unix Socket 与守护进程通信。</li>
+            <li>无需 root 权限，以群晖 DSM 7 标准 <code>package</code> 用户安全运行。</li>
+          </ul>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Modal: New Profile -->
+  <div class="modal-backdrop hidden" id="modal-new">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>新建云端配置</h3>
+        <button class="icon-btn" id="btn-close-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">配置名称 (例如: 阿里云节点 / 42.193.231.166)</label>
+        <input type="text" id="new-profile-name" class="input-full" placeholder="输入便于识别的名称" />
+        <label class="checkbox-inline" style="margin-top: 12px;">
+          <input type="checkbox" id="new-profile-autostart" checked /> 开机自动启动
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-cancel-modal">取消</button>
+        <button class="btn btn-primary" id="btn-confirm-new">创建</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="app.js?v=1.1.3"></script>
+</body>
+</html>

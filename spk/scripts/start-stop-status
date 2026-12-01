@@ -1,0 +1,85 @@
+#!/bin/sh
+
+PACKAGE="frpcmgr"
+SERVER_BIN="${SYNOPKG_PKGDEST}/bin/frpcmgr-server"
+FRPC_BIN="${SYNOPKG_PKGDEST}/bin/frpc"
+DATA_DIR="${SYNOPKG_PKGVAR}"
+SOCKET_PATH="${DATA_DIR}/frpcmgr.sock"
+PID_FILE="${DATA_DIR}/frpcmgr.pid"
+LOG_FILE="${DATA_DIR}/logs/server.log"
+
+is_running() {
+    if [ -f "${PID_FILE}" ]; then
+        PID=$(cat "${PID_FILE}" 2>/dev/null)
+        if [ -n "${PID}" ] && kill -0 "${PID}" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+start_daemon() {
+    mkdir -p "${DATA_DIR}/logs" "${DATA_DIR}/configs" "${DATA_DIR}/bin"
+    if is_running; then
+        return 0
+    fi
+    rm -f "${PID_FILE}" "${SOCKET_PATH}"
+    nohup "${SERVER_BIN}" \
+        --socket "${SOCKET_PATH}" \
+        --data-dir "${DATA_DIR}" \
+        --frpc-bin "${FRPC_BIN}" \
+        >> "${LOG_FILE}" 2>&1 < /dev/null &
+    PID=$!
+    echo "${PID}" > "${PID_FILE}"
+    sleep 1
+    if is_running; then
+        return 0
+    fi
+    return 1
+}
+
+stop_daemon() {
+    if ! is_running; then
+        rm -f "${PID_FILE}" "${SOCKET_PATH}"
+        return 0
+    fi
+    PID=$(cat "${PID_FILE}")
+    kill -TERM "${PID}" 2>/dev/null
+    COUNT=0
+    while [ "${COUNT}" -lt 20 ]; do
+        if ! kill -0 "${PID}" 2>/dev/null; then
+            rm -f "${PID_FILE}" "${SOCKET_PATH}"
+            return 0
+        fi
+        sleep 0.5
+        COUNT=$((COUNT + 1))
+    done
+    kill -KILL "${PID}" 2>/dev/null
+    rm -f "${PID_FILE}" "${SOCKET_PATH}"
+    return 0
+}
+
+case "$1" in
+    start)
+        start_daemon
+        exit $?
+        ;;
+    stop)
+        stop_daemon
+        exit $?
+        ;;
+    status)
+        if is_running; then
+            exit 0
+        else
+            exit 3
+        fi
+        ;;
+    log)
+        echo "${LOG_FILE}"
+        exit 0
+        ;;
+    *)
+        exit 1
+        ;;
+esac
