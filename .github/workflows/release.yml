@@ -1,0 +1,70 @@
+name: Build and Release SPK
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. 1.1.4)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${INPUT_TAG:-$REF_NAME}"
+          TAG_NO_V="${TAG#v}"
+          if [[ "$TAG_NO_V" == *-* ]]; then
+            PKG_VERSION="$TAG_NO_V"
+          else
+            PKG_VERSION="${TAG_NO_V}-0001"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag_no_v=$TAG_NO_V" >> "$GITHUB_OUTPUT"
+          echo "pkg_version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests
+        run: go test -v ./...
+
+      - name: Build SPK packages
+        env:
+          PKG_VERSION: ${{ steps.meta.outputs.pkg_version }}
+        run: bash ./build.sh
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          TAG_NO_V: ${{ steps.meta.outputs.tag_no_v }}
+          PKG_VERSION: ${{ steps.meta.outputs.pkg_version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.spk --clobber
+          else
+            gh release create "$TAG" dist/*.spk \
+              --title "v${TAG_NO_V}" \
+              --generate-notes
+          fi
